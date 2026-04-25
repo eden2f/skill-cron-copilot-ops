@@ -3,9 +3,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-Compatible-brightgreen)](https://agentskills.io)
 
-> 一个 Agent Skill，教 AI 助手如何使用 [CronCopilot](https://gitee.com/eden2f/cron-copilot) 定时任务管理系统。
+> 通过 AI 助手，用自然语言管理 [CronCopilot](https://gitee.com/eden2f/cron-copilot) 定时任务 —— 创建调度、注册脚本、排查故障，一句话搞定。
 
-本项目遵循 [Agent Skills 开放标准](https://agentskills.io)，让主流 AI 编程助手能够理解并操作 CronCopilot —— 一套功能完备的定时任务管理系统，支持**任务调度、脚本管理、监控告警、异常自愈**等核心能力。
+本项目遵循 [Agent Skills 开放标准](https://agentskills.io)，为主流 AI 编程助手提供对 CronCopilot 的完整操作能力，覆盖**任务调度、脚本隔离、依赖编排、监控告警、异常自愈**，并内置中国法定假期识别。
 
 ---
 
