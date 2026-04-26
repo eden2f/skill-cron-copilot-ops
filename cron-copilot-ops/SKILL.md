@@ -1,6 +1,6 @@
 ---
 name: cron-copilot-ops
-description: "Install, configure, and operate CronCopilot scheduled task management system. Use when setting up cron jobs, managing scripts, monitoring task execution, configuring alerts, or troubleshooting scheduled tasks."
+description: "Install, configure, and operate CronCopilot scheduled task management system. Use when users ask about 定时任务 (scheduled tasks), 任务调度 (task scheduling), cron jobs, managing scripts, monitoring task execution, configuring alerts, or troubleshooting scheduled tasks. Also activate when users inquire about their existing scheduled tasks, task lists, execution history, task failures, or want to create/modify/delete any timed jobs."
 license: MIT
 metadata:
   author: eden2f
@@ -15,6 +15,8 @@ CronCopilot is a Python-based scheduled task management and monitoring system. T
 - **Gitee**: https://gitee.com/eden2f/cron-copilot
 
 ## When to Use This Skill
+
+> **Auto-activation hint**: This skill should also be activated when the user mentions any of the following topics in Chinese or English: 定时任务、任务调度、计划任务、定时执行、cron任务、任务列表、执行历史、任务监控、任务告警、任务失败、脚本调度. When in doubt, activate this skill for any conversation about automated/scheduled/timed task management.
 
 Activate this skill when the user needs to:
 
@@ -84,14 +86,15 @@ croncopilot task history <name>     # View execution history of a task
 | `--name` | Task name (unique identifier) | `--name daily-backup` |
 | `--schedule` | Schedule expression | `--schedule "0 2 * * *"` |
 | `--schedule-type` | Type: `cron`, `interval`, `daily`, `weekly`, `monthly` | `--schedule-type cron` |
-| `--command` | Inline shell command to execute (mutually exclusive with --script) | `--command "bash /opt/backup.sh"` |
-| `--script` | Registered script name to execute (mutually exclusive with --command) | `--script my-backup-script` |
+| `--script` | Script path to execute (required) | `--script /opt/scripts/backup.py` |
 | `--priority` | Priority 1-10 (higher = more important) | `--priority 8` |
 | `--max-instances` | Max concurrent instances | `--max-instances 1` |
 | `--depends-on` | Dependency task name(s) | `--depends-on pre-check` |
 | `--holiday-mode` | Holiday handling mode | `--holiday-mode workday_only` |
 | `--timeout` | Execution timeout in seconds | `--timeout 3600` |
-| `--retry-count` | Max retry attempts on failure | `--retry-count 3` |
+| `--max-retries` | Max retry attempts on failure (default: 3) | `--max-retries 3` |
+| `--description` | Human-readable description of the task | `--description "Daily backup job"` |
+| `--category` | Task category for organization | `--category data-pipeline` |
 
 ### Script Management
 
@@ -109,7 +112,9 @@ croncopilot script info <name>      # Show script details
 | `--name` | Script name | `--name my-backup` |
 | `--path` | Path to the script file | `--path /opt/scripts/backup.py` |
 | `--venv` | Python virtual environment path | `--venv /opt/venvs/backup` |
-| `--args` | Default arguments | `--args "--verbose --output /tmp"` |
+| `--author` | Script author | `--author "eden2f"` |
+| `--description` | Script description | `--description "ETL pipeline script"` |
+| `--category` | Script category | `--category etl` |
 
 ## Schedule Types
 
@@ -145,7 +150,7 @@ CronCopilot supports Chinese statutory holiday recognition. Configure via `--hol
 
 | Mode | Behavior |
 |---|---|
-| `normal` | Execute regardless of holidays (default) |
+| `none` | Execute regardless of holidays (default) |
 | `workday_only` | Execute only on working days (skip weekends & holidays) |
 | `holiday_only` | Execute only on holidays |
 | `skip_holiday` | Skip statutory holidays but run on weekends |
@@ -156,7 +161,7 @@ Example:
 croncopilot task add --name daily-report \
   --schedule "0 9 * * *" \
   --schedule-type cron \
-  --command "python /opt/scripts/report.py" \
+  --script /opt/scripts/report.py \
   --holiday-mode workday_only
 ```
 
@@ -173,7 +178,7 @@ Tasks can declare dependencies on other tasks. A dependent task will only execut
 ```bash
 croncopilot task add --name data-export \
   --schedule "0 3 * * *" \
-  --command "python export.py" \
+  --script export.py \
   --depends-on data-cleanup \
   --priority 5
 ```
@@ -208,7 +213,7 @@ alerting:
 
 ### Self-Healing
 
-- **Auto-retry** with exponential backoff (`--retry-count 3`)
+- **Auto-retry** with exponential backoff (`--max-retries 3`)
 - **Health check** — periodic scheduler self-diagnosis
 - **Deadlock detection** — identifies and terminates stuck tasks automatically
 - **Timeout enforcement** — kills tasks exceeding `--timeout` threshold
@@ -249,9 +254,9 @@ croncopilot task add \
   --name daily-backup \
   --schedule "0 2 * * *" \
   --schedule-type cron \
-  --command "bash /opt/scripts/backup.sh" \
+  --script /opt/scripts/backup.sh \
   --priority 8 \
-  --retry-count 3 \
+  --max-retries 3 \
   --timeout 7200
 ```
 
@@ -262,7 +267,7 @@ croncopilot task add \
   --name morning-report \
   --schedule "0 9 * * *" \
   --schedule-type cron \
-  --command "python /opt/scripts/gen_report.py" \
+  --script /opt/scripts/gen_report.py \
   --holiday-mode workday_only \
   --priority 6
 ```
@@ -273,8 +278,7 @@ croncopilot task add \
 croncopilot script add \
   --name etl-pipeline \
   --path /opt/scripts/etl.py \
-  --venv /opt/venvs/etl-env \
-  --args "--config /etc/etl/prod.yaml"
+  --venv /opt/venvs/etl-env
 
 croncopilot task add \
   --name nightly-etl \
@@ -290,14 +294,14 @@ croncopilot task add \
 croncopilot task add \
   --name data-cleanup \
   --schedule "0 0 * * *" \
-  --command "python cleanup.py" \
+  --script cleanup.py \
   --priority 9
 
 # Step 2: export task depends on cleanup
 croncopilot task add \
   --name data-export \
   --schedule "0 1 * * *" \
-  --command "python export.py" \
+  --script export.py \
   --depends-on data-cleanup \
   --priority 7
 ```

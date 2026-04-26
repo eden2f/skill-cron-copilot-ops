@@ -112,22 +112,17 @@ croncopilot task add --name <NAME> --script <SCRIPT> [OPTIONS]
 | Option | Short | Required | Default | Description |
 |--------|-------|----------|---------|-------------|
 | `--name` | `-n` | **Yes** | — | Unique task name identifier. |
-| `--command` | `-c` | No | — | Inline shell command to execute (mutually exclusive with `--script`). |
-| `--script` | `-s` | No | — | Registered script name to execute (mutually exclusive with `--command`). |
+| `--script` | `-s` | **Yes** | — | Script path to execute. |
 | `--schedule-type` | `-t` | No | `cron` | Scheduling type: `cron`, `interval`, `daily`, `weekly`, `monthly`. |
 | `--schedule` | `-S` | No | `* * * * *` | Schedule expression (format depends on `--schedule-type`). |
 | `--priority` | `-p` | No | `5` | Task priority from 1 (lowest) to 10 (highest). Higher priority tasks execute first when multiple tasks are scheduled simultaneously. |
-| `--holiday-mode` | `-H` | No | `normal` | Holiday handling mode: `normal`, `workday_only`, `holiday_only`, `skip_holiday`. |
+| `--holiday-mode` | `-H` | No | `none` | Holiday handling mode: `none`, `workday_only`, `holiday_only`, `skip_holiday`. |
 | `--max-instances` | `-m` | No | `1` | Maximum number of concurrent running instances of this task. Set to `0` for unlimited. |
 | `--depends-on` | `-D` | No | — | Comma-separated list of task names this task depends on. The task will only execute after all dependencies complete successfully. |
 | `--timeout` | `-T` | No | `3600` | Maximum execution time in seconds. The task is killed if it exceeds this limit. Set to `0` for no timeout. |
-| `--retry-count` | `-r` | No | `0` | Number of retry attempts on failure. |
-| `--retry-delay` | `-R` | No | `60` | Delay in seconds between retry attempts. |
+| `--max-retries` | `-r` | No | `0` | Number of retry attempts on failure. |
 | `--description` | | No | — | Human-readable description of the task. |
-| `--enabled` | | No | `true` | Whether the task is enabled on creation. |
-| `--env` | `-e` | No | — | Environment variables in `KEY=VALUE` format. Can be specified multiple times. |
-| `--working-dir` | `-w` | No | — | Working directory for script execution. |
-| `--on-failure` | | No | `notify` | Action on failure: `notify`, `retry`, `disable`, `self_heal`. |
+| `--category` | | No | — | Task category for organization. |
 
 **Example:**
 
@@ -140,8 +135,7 @@ croncopilot task add \
   --priority 8 \
   --holiday-mode workday_only \
   --timeout 1800 \
-  --retry-count 3 \
-  --retry-delay 120
+  --max-retries 3
 ```
 
 ---
@@ -214,7 +208,9 @@ croncopilot script add --path <PATH> [OPTIONS]
 | `--path` | `-p` | **Yes** | — | Absolute or relative path to the script file. |
 | `--name` | `-n` | No | filename stem | Registered name for the script. Defaults to the filename without extension. |
 | `--venv` | `-v` | No | — | Path to a Python virtual environment to use for execution. |
-| `--interpreter` | `-i` | No | `python3` | Interpreter command to use (e.g., `python3`, `bash`). |
+| `--author` | `-a` | No | — | Script author. |
+| `--description` | `-d` | No | — | Script description. |
+| `--category` | `-c` | No | — | Script category for organization. |
 
 **Behavior:**
 - Performs syntax validation (for Python scripts: `py_compile`)
@@ -497,13 +493,13 @@ Holiday data is bundled with the package and updated annually. It includes:
 
 Set via `--holiday-mode` when adding a task:
 
-#### `normal` (default)
+#### `none` (default)
 
 The task runs according to its schedule with **no holiday awareness**. Weekends and holidays are treated as regular days.
 
 ```bash
 croncopilot task add --name always-run --script job.py \
-  --schedule "0 9 * * *" --holiday-mode normal
+  --schedule "0 9 * * *" --holiday-mode none
 ```
 
 #### `workday_only`
@@ -543,7 +539,7 @@ croncopilot task add --name skip-holiday-job --script job.py \
 
 **Comparison:**
 
-| Day Type | `normal` | `workday_only` | `holiday_only` | `skip_holiday` |
+| Day Type | `none` | `workday_only` | `holiday_only` | `skip_holiday` |
 |----------|----------|----------------|-----------------|----------------|
 | Regular weekday | ✓ Run | ✓ Run | ✗ Skip | ✓ Run |
 | Regular weekend | ✓ Run | ✗ Skip | ✓ Run | ✓ Run |
@@ -908,8 +904,6 @@ These metrics feed into the alert system and self-healing decisions.
 2. Test the script manually: `python3 /path/to/script.py`
 3. If using a venv, verify the venv is valid: `<venv>/bin/python --version`
 4. Check file permissions: `ls -la /path/to/script.py`
-5. Verify the working directory exists if `--working-dir` is set
-6. Check environment variables if `--env` is used
 
 ### Daemon Unexpectedly Exits
 
@@ -1021,8 +1015,7 @@ croncopilot task add \
   --holiday-mode workday_only \
   --priority 8 \
   --timeout 1800 \
-  --retry-count 2 \
-  --retry-delay 300 \
+  --max-retries 2 \
   --description "Generate daily business report on workdays"
 ```
 
@@ -1184,9 +1177,7 @@ croncopilot task add \
   --schedule-type cron \
   --schedule "*/30 * * * *" \
   --timeout 900 \
-  --retry-count 3 \
-  --retry-delay 60 \
-  --on-failure self_heal \
+  --max-retries 3 \
   --description "Data sync with auto-retry and self-healing"
 
 # Ensure self-healing is enabled in config.yaml
@@ -1199,8 +1190,7 @@ croncopilot task add \
 
 When `resilient-sync` fails:
 1. Retries up to 3 times with 60-second delays
-2. If all retries fail, triggers self-healing (e.g., clearing temp files, resetting connections)
-3. Sends an alert notification after `consecutive_failure_threshold` consecutive failures
+2. If all retries fail, sends an alert notification
 
 ### Example 9: Hot Reload Configuration Changes
 
@@ -1259,7 +1249,7 @@ croncopilot task add --name daily-report \
 
 croncopilot task add --name data-sync \
   --script sync --schedule-type interval --schedule "15m" --priority 7 \
-  --max-instances 1 --retry-count 2 --retry-delay 30
+  --max-instances 1 --max-retries 2
 
 croncopilot task add --name system-monitor \
   --script monitor --schedule-type interval --schedule "5m" --priority 9
