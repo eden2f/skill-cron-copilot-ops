@@ -23,6 +23,17 @@
 
 ## 1. Complete CLI Command Reference
 
+### Global Options
+
+All commands accept the following global options:
+
+| Option | Short | Description |
+|--------|-------|-------------|
+| `--config <path>` | `-c` | Specify a custom configuration file path (default: `~/.croncopilot/config.yaml`). |
+| `--verbose` | `-v` | Enable verbose/debug output. |
+
+---
+
 ### `croncopilot init`
 
 Initialize CronCopilot configuration and directory structure.
@@ -58,6 +69,7 @@ croncopilot start -d
 | Option | Short | Description |
 |--------|-------|-------------|
 | `--daemon` | `-d` | Run as a background daemon process. PID is written to `~/.croncopilot/run/croncopilot.pid`. |
+| `--foreground` | `-f` | Run in foreground mode (default behavior). Logs are printed to stdout/stderr. |
 
 **Foreground mode**: The scheduler runs in the current terminal session. Logs are printed to stdout/stderr. Press `Ctrl+C` to stop gracefully.
 
@@ -101,6 +113,24 @@ croncopilot status
 
 ---
 
+### `croncopilot health`
+
+Perform a system health check on CronCopilot.
+
+```bash
+croncopilot health
+```
+
+**Output includes:**
+- Scheduler process status
+- Database connectivity and integrity
+- Disk space availability
+- Configuration file validity
+- Pending task queue status
+- Recent error summary
+
+---
+
 ### `croncopilot task add [OPTIONS]`
 
 Register a new scheduled task.
@@ -113,7 +143,7 @@ croncopilot task add --name <NAME> --script <SCRIPT> [OPTIONS]
 |--------|-------|----------|---------|-------------|
 | `--name` | `-n` | **Yes** | — | Unique task name identifier. |
 | `--script` | `-s` | **Yes** | — | Script path to execute. |
-| `--schedule-type` | `-t` | No | `cron` | Scheduling type: `cron`, `interval`, `daily`, `weekly`, `monthly`. |
+| `--schedule-type` | `-t` | **Yes** | — | Scheduling type: `cron`, `interval`, `daily`, `weekly`, `monthly`. |
 | `--schedule` | `-S` | No | `* * * * *` | Schedule expression (format depends on `--schedule-type`). |
 | `--priority` | `-p` | No | `5` | Task priority from 1 (lowest) to 10 (highest). Higher priority tasks execute first when multiple tasks are scheduled simultaneously. |
 | `--holiday-mode` | `-H` | No | `none` | Holiday handling mode: `none`, `workday_only`, `holiday_only`, `skip_holiday`. |
@@ -148,6 +178,10 @@ Remove a registered task by name.
 croncopilot task remove daily-report
 ```
 
+| Option | Short | Description |
+|--------|-------|-------------|
+| `--force` | `-f` | Skip confirmation prompt and force remove the task. |
+
 **Behavior:**
 - Removes the task from the scheduler
 - Execution history is preserved in the database
@@ -162,6 +196,11 @@ List all registered tasks.
 ```bash
 croncopilot task list
 ```
+
+| Option | Short | Description |
+|--------|-------|-------------|
+| `--category <name>` | `-c` | Filter tasks by category. |
+| `--status <state>` | `-s` | Filter tasks by status (`enabled` / `disabled`). |
 
 **Output columns:** Name, Script, Schedule, Status (enabled/disabled), Last Run, Next Run, Last Result (success/failure).
 
@@ -190,6 +229,12 @@ View the execution history of a task.
 ```bash
 croncopilot task history daily-report
 ```
+
+| Option | Short | Description |
+|--------|-------|-------------|
+| `--days <N>` | `-d` | View execution history for the last N days (default: 30). |
+| `--limit <N>` | `-l` | Show the latest N records (default: 20). |
+| `--stats-only` | — | Show statistics summary only (total runs, success/failure counts, average duration). |
 
 **Output columns:** Execution ID, Start Time, End Time, Duration, Exit Code, Status (success/failure/timeout/killed), Retry Attempt.
 
@@ -227,6 +272,10 @@ Remove a registered script.
 croncopilot script remove generate_report
 ```
 
+| Option | Description |
+|--------|-------------|
+| `--delete-file` | Also delete the actual script file from disk (by default, only the registration is removed). |
+
 **Note:** Tasks using this script will be disabled automatically.
 
 ---
@@ -238,6 +287,10 @@ List all registered scripts.
 ```bash
 croncopilot script list
 ```
+
+| Option | Short | Description |
+|--------|-------|-------------|
+| `--category <name>` | `-c` | Filter scripts by category. |
 
 **Output columns:** Name, Path, Interpreter, Virtual Env, Registered At, Used By (task count).
 
@@ -537,14 +590,23 @@ croncopilot task add --name skip-holiday-job --script job.py \
   --schedule "0 9 * * *" --holiday-mode skip_holiday
 ```
 
+#### `skip_workday`
+
+The task runs **only on non-workdays** — it skips regular workdays (Monday–Friday, excluding holidays) and adjusted workdays (调休), but executes on weekends and statutory holidays.
+
+```bash
+croncopilot task add --name weekend-maintenance --script maintenance.py \
+  --schedule "0 3 * * *" --holiday-mode skip_workday
+```
+
 **Comparison:**
 
-| Day Type | `none` | `workday_only` | `holiday_only` | `skip_holiday` |
-|----------|----------|----------------|-----------------|----------------|
-| Regular weekday | ✓ Run | ✓ Run | ✗ Skip | ✓ Run |
-| Regular weekend | ✓ Run | ✗ Skip | ✓ Run | ✓ Run |
-| Statutory holiday | ✓ Run | ✗ Skip | ✓ Run | ✗ Skip |
-| Adjusted workday (调休) | ✓ Run | ✓ Run | ✗ Skip | ✓ Run |
+| Day Type | `none` | `workday_only` | `holiday_only` | `skip_holiday` | `skip_workday` |
+|----------|----------|----------------|-----------------|----------------|----------------|
+| Regular weekday | ✓ Run | ✓ Run | ✗ Skip | ✓ Run | ✗ Skip |
+| Regular weekend | ✓ Run | ✗ Skip | ✓ Run | ✓ Run | ✓ Run |
+| Statutory holiday | ✓ Run | ✗ Skip | ✓ Run | ✗ Skip | ✓ Run |
+| Adjusted workday (调休) | ✓ Run | ✓ Run | ✗ Skip | ✓ Run | ✗ Skip |
 
 ---
 
@@ -735,6 +797,8 @@ Generate and install a systemd service file:
 # Generate the service file
 croncopilot service install --type systemd
 ```
+
+> **Note**: The `service` subcommand may not be available in all CronCopilot versions (e.g., it is not present in v0.1.0 CLI). If the command is unavailable, you can manually create the service configuration files as shown below.
 
 This creates `/etc/systemd/system/croncopilot.service`:
 

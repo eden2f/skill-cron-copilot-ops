@@ -96,6 +96,32 @@ mkdir -p .claude/skills
 cp -r /path/to/cron-copilot-ops .claude/skills/
 ```
 
+### 方式三：升级现有安装
+
+如已安装 CronCopilot，可通过以下方式升级到最新版本：
+
+**生产部署升级：**
+
+```bash
+pip install --upgrade croncopilot
+croncopilot stop
+croncopilot start --daemon
+```
+
+**开发模式升级：**
+
+```bash
+cd /path/to/cron-copilot
+git pull
+croncopilot stop && croncopilot start --daemon
+```
+
+**节假日数据更新：**
+
+```bash
+pip install -U chinesecalendar
+```
+
 ---
 
 ## 使用方式

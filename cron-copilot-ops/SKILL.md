@@ -41,8 +41,14 @@ Activate this skill when the user needs to:
 git clone https://gitee.com/eden2f/cron-copilot.git
 cd cron-copilot
 
-# Install in editable mode
+# Production install (recommended for deployment)
+pip install .
+
+# Development install (editable mode, changes take effect immediately)
 pip install -e .
+
+# Development install with dev dependencies
+pip install -e ".[dev]"
 
 # Initialize CronCopilot (creates config and database)
 croncopilot init
@@ -55,6 +61,21 @@ croncopilot start          # foreground mode
 croncopilot start --daemon # background daemon mode
 ```
 
+## Upgrade CronCopilot
+
+```bash
+# Production upgrade
+pip install --upgrade .
+croncopilot stop && croncopilot start --daemon
+
+# Development mode (editable install): just pull latest code and restart
+git pull
+croncopilot stop && croncopilot start --daemon
+
+# Update Chinese holiday data
+pip install -U chinesecalendar
+```
+
 ## Core CLI Commands
 
 ### Initialization & Lifecycle
@@ -62,19 +83,34 @@ croncopilot start --daemon # background daemon mode
 ```bash
 croncopilot init              # Initialize config and database
 croncopilot start             # Start scheduler (foreground)
+croncopilot start --foreground # Explicitly start in foreground mode
 croncopilot start --daemon    # Start scheduler (daemon mode)
 croncopilot stop              # Stop the scheduler
 croncopilot status            # Show scheduler status
+croncopilot health            # Perform system health check
 ```
+
+### Global Options
+
+| Option | Short | Description |
+|---|---|---|
+| `--config <path>` | `-c` | Specify a custom configuration file path (default: `~/.croncopilot/config.yaml`) |
+| `--verbose` | `-v` | Enable verbose output for debugging |
 
 ### Task Management
 
 ```bash
 croncopilot task add [OPTIONS]      # Add a new scheduled task
 croncopilot task remove <name>      # Remove a task by name
+croncopilot task remove <name> -f   # Force remove (skip confirmation)
 croncopilot task list               # List all tasks
+croncopilot task list -c <category> # Filter by category
+croncopilot task list -s <status>   # Filter by status (enabled/disabled)
 croncopilot task run <name>         # Manually trigger a task
-croncopilot task history <name>     # View execution history of a task
+croncopilot task history <name>           # View execution history of a task
+croncopilot task history <name> -d 7      # View last 7 days
+croncopilot task history <name> -l 50     # Show latest 50 records
+croncopilot task history <name> --stats-only  # Show statistics summary only
 ```
 
 **Key options for `task add`:**
@@ -85,14 +121,14 @@ croncopilot task history <name>     # View execution history of a task
 |---|---|---|
 | `--name` | Task name (unique identifier) | `--name daily-backup` |
 | `--schedule` | Schedule expression | `--schedule "0 2 * * *"` |
-| `--schedule-type` | Type: `cron`, `interval`, `daily`, `weekly`, `monthly` | `--schedule-type cron` |
+| `--schedule-type` | Type (required): `cron`, `interval`, `daily`, `weekly`, `monthly` | `--schedule-type cron` |
 | `--script` | Script path to execute (required) | `--script /opt/scripts/backup.py` |
 | `--priority` | Priority 1-10 (higher = more important) | `--priority 8` |
 | `--max-instances` | Max concurrent instances | `--max-instances 1` |
 | `--depends-on` | Dependency task name(s) | `--depends-on pre-check` |
 | `--holiday-mode` | Holiday handling mode | `--holiday-mode workday_only` |
 | `--timeout` | Execution timeout in seconds | `--timeout 3600` |
-| `--max-retries` | Max retry attempts on failure (default: 3) | `--max-retries 3` |
+| `--max-retries` | Max retry attempts on failure (default: 0) | `--max-retries 3` |
 | `--description` | Human-readable description of the task | `--description "Daily backup job"` |
 | `--category` | Task category for organization | `--category data-pipeline` |
 
@@ -100,8 +136,10 @@ croncopilot task history <name>     # View execution history of a task
 
 ```bash
 croncopilot script add [OPTIONS]    # Register a new script
-croncopilot script remove <name>    # Remove a registered script
-croncopilot script list             # List all registered scripts
+croncopilot script remove <name>              # Remove a registered script
+croncopilot script remove <name> --delete-file  # Also delete the script file
+croncopilot script list               # List all registered scripts
+croncopilot script list -c <category> # Filter by category
 croncopilot script info <name>      # Show script details
 ```
 
@@ -154,6 +192,7 @@ CronCopilot supports Chinese statutory holiday recognition. Configure via `--hol
 | `workday_only` | Execute only on working days (skip weekends & holidays) |
 | `holiday_only` | Execute only on holidays |
 | `skip_holiday` | Skip statutory holidays but run on weekends |
+| `skip_workday` | Execute only on non-workdays (skip regular workdays, run on weekends & holidays) |
 
 Example:
 
@@ -236,6 +275,8 @@ CronCopilot can auto-generate service configurations for production deployment:
 croncopilot service install    # Generate and install system service
 croncopilot service uninstall  # Remove system service
 ```
+
+> **Note**: The `service` subcommand may not be available in all versions (e.g., not present in v0.1.0). If unavailable, refer to the [Daemon Process Management](REFERENCE.md#7-daemon-process-management) section in REFERENCE.md for manual systemd/launchd configuration.
 
 Supported platforms:
 
