@@ -4,6 +4,8 @@
 >
 > CronCopilot is a Python-based cron job management and monitoring system providing task scheduling, script management, execution monitoring, alert notifications, and self-healing capabilities.
 
+> **Compatibility**: This reference is based on CronCopilot v0.1.0. Some features (e.g., the `service` subcommand) may be added in later versions.
+
 ---
 
 ## Table of Contents

@@ -1,6 +1,6 @@
 ---
 name: cron-copilot-ops
-description: "Install, configure, and operate CronCopilot scheduled task management system. Use when users ask about 定时任务 (scheduled tasks), 任务调度 (task scheduling), cron jobs, managing scripts, monitoring task execution, configuring alerts, or troubleshooting scheduled tasks. Also activate when users inquire about their existing scheduled tasks, task lists, execution history, task failures, or want to create/modify/delete any timed jobs."
+description: "Install, configure, and operate CronCopilot — a Python-based scheduled task management system for cron jobs, scripts, monitoring, and alerts."
 license: MIT
 metadata:
   author: eden2f
@@ -115,7 +115,7 @@ croncopilot task history <name> --stats-only  # Show statistics summary only
 
 **Key options for `task add`:**
 
-> For the complete list of all available options, see the `croncopilot task add` section in REFERENCE.md.
+> For the complete list of all available options, see the [`croncopilot task add`](REFERENCE.md#croncopilot-task-add-options) section in REFERENCE.md.
 
 | Option | Description | Example |
 |---|---|---|
