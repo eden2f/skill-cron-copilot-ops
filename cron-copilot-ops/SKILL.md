@@ -111,6 +111,7 @@ croncopilot task remove <name>      # Remove a task by name
 croncopilot task remove <name> -f   # Force remove (skip confirmation)
 croncopilot task list               # List all tasks
 croncopilot task list -c <category> # Filter by category
+croncopilot task list -s <status>   # Filter by status (enabled/disabled)
 croncopilot task run <name>         # Manually trigger a task
 croncopilot task history <name>           # View execution history of a task
 croncopilot task history <name> -d 7      # View last 7 days
@@ -120,20 +121,20 @@ croncopilot task history <name> --stats-only  # Show statistics summary only
 
 **Key options for `task add`**:
 
-| Option | Description | Example |
-|---|---|---|
-| `--name` | Task name (unique identifier, required) | `--name daily-backup` |
-| `--script` | Script path to execute (required) | `--script /opt/scripts/backup.py` |
-| `--schedule-type` | Schedule type (required): `cron`, `daily`, `weekly`, `monthly`, `interval` | `--schedule-type cron` |
-| `--schedule` | Schedule expression (required) | `--schedule "0 2 * * *"` |
-| `--priority` | Priority 1-10 (higher = more important, default: 5) | `--priority 8` |
-| `--max-instances` | Max concurrent instances (default: 1) | `--max-instances 1` |
-| `--depends-on` | Dependency task name(s) (can specify multiple times) | `--depends-on pre-check` |
-| `--holiday-mode` | Holiday handling mode (default: `none`) | `--holiday-mode workday_only` |
-| `--timeout` | Execution timeout in seconds (default: 3600) | `--timeout 3600` |
-| `--max-retries` | Max retry attempts on failure (default: 3) | `--max-retries 3` |
-| `--description` | Human-readable description of the task | `--description "Daily backup job"` |
-| `--category` | Task category for organization | `--category data-pipeline` |
+| Option | Short | Description | Example |
+|---|---|---|---|
+| `--name` | `-n` | Task name (unique identifier, required) | `--name daily-backup` |
+| `--script` | `-s` | Script path to execute (required) | `--script /opt/scripts/backup.py` |
+| `--schedule-type` | `-t` | Schedule type (required): `cron`, `daily`, `weekly`, `monthly`, `interval` | `--schedule-type cron` |
+| `--schedule` | `-S` | Schedule expression (required) | `--schedule "0 2 * * *"` |
+| `--priority` | `-p` | Priority 1-10 (higher = more important, default: 5) | `--priority 8` |
+| `--max-instances` | | Max concurrent instances (default: 1) | `--max-instances 1` |
+| `--depends-on` | | Dependency task name(s) (can specify multiple times) | `--depends-on pre-check` |
+| `--holiday-mode` | | Holiday handling mode (default: `none`) | `--holiday-mode workday_only` |
+| `--timeout` | | Execution timeout in seconds (default: 3600) | `--timeout 3600` |
+| `--max-retries` | | Max retry attempts on failure (default: 3) | `--max-retries 3` |
+| `--description` | | Human-readable description of the task | `--description "Daily backup job"` |
+| `--category` | | Task category for organization | `--category data-pipeline` |
 
 **Key options for `task update`**:
 
@@ -167,6 +168,7 @@ croncopilot script remove <name>              # Remove a registered script
 croncopilot script remove <name> --delete-file  # Also delete the script file
 croncopilot script list               # List all registered scripts
 croncopilot script list -c <category> # Filter by category
+croncopilot script update <name> [OPTIONS] # Update script file or metadata
 croncopilot script info <name>      # Show script details and version history
 ```
 
@@ -180,6 +182,18 @@ croncopilot script info <name>      # Show script details and version history
 | `--author` | Script author | `--author "eden2f"` |
 | `--description` | Script description | `--description "ETL pipeline script"` |
 | `--category` | Script category | `--category etl` |
+
+**Key options for `script update`**:
+
+Only specified fields are updated. When `--path` is given, the new script file replaces the old one and the previous version is auto-backed up.
+
+| Option | Description | Example |
+|---|---|---|
+| `--path` | New script file path | `--path /opt/scripts/backup-v2.py` |
+| `--author` | Author name | `--author "eden2f"` |
+| `--description` | Script description | `--description "Updated pipeline"` |
+| `--category` | Script category | `--category production` |
+| `--venv` | Python virtual environment path | `--venv /opt/venvs/backup-v2` |
 
 ## Schedule Types
 

@@ -369,6 +369,42 @@ croncopilot script info generate_report
 
 ---
 
+### `croncopilot script update <name> [OPTIONS]`
+
+Update a registered script's file path or metadata.
+
+```bash
+croncopilot script update generate_report [OPTIONS]
+```
+
+| Option | Short | Default | Description |
+|--------|-------|---------|-------------|
+| `--path` | `-p` | — | New script file path. When specified, the new file replaces the old one; if content differs, the old version is automatically backed up to `~/.croncopilot/script_versions/`. |
+| `--author` | `-a` | — | New author name. |
+| `--description` | `-d` | — | New description (use empty string to clear). |
+| `--category` | `-c` | — | New category (use empty string to clear). |
+| `--venv` | | — | New virtual environment path. |
+
+**Behavior:**
+- Only the specified fields are updated; unspecified fields remain unchanged.
+- When `--path` is specified, the new script file is copied to the managed scripts directory. If the file content has changed, the previous version is automatically backed up before replacement.
+- If neither `--path` nor any metadata option is given, the command prints a usage hint and exits.
+
+**Examples:**
+
+```bash
+# Upgrade the script file (auto-backs up old version if content differs)
+croncopilot script update generate_report --path /opt/scripts/report_v2.py
+
+# Update metadata only
+croncopilot script update generate_report --author "Eden" --description "v2.0 with CSV support"
+
+# Change virtual environment
+croncopilot script update generate_report --venv /opt/venvs/report-v2
+```
+
+---
+
 ## 2. Configuration File Reference
 
 The default configuration file is located at `~/.croncopilot/config.yaml`.
