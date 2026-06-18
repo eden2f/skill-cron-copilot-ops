@@ -4,7 +4,7 @@
 >
 > CronCopilot is a Python-based cron job management and monitoring system providing task scheduling, script management, execution monitoring, alert notifications, and self-healing capabilities.
 
-> **Compatibility**: This reference is based on CronCopilot v0.1.0. Some features (e.g., the `service` subcommand) may be added in later versions.
+> **Compatibility**: This reference is based on CronCopilot v0.1.0.
 
 ---
 
@@ -46,10 +46,10 @@ croncopilot init
 
 **Behavior:**
 - Creates the default configuration file at `~/.croncopilot/config.yaml`
-- Initializes the SQLite database at `~/.croncopilot/croncopilot.db`
+- Initializes the SQLite database at `~/.croncopilot/data.db`
 - Creates the log directory at `~/.croncopilot/logs/`
 - Creates the scripts directory at `~/.croncopilot/scripts/`
-- Creates the PID file directory at `~/.croncopilot/run/`
+- Creates the script versions directory at `~/.croncopilot/script_versions/`
 
 If the configuration already exists, a prompt will ask whether to overwrite.
 
@@ -65,17 +65,18 @@ croncopilot start
 
 # Daemon (background) mode
 croncopilot start --daemon
-croncopilot start -d
 ```
 
 | Option | Short | Description |
 |--------|-------|-------------|
-| `--daemon` | `-d` | Run as a background daemon process. PID is written to `~/.croncopilot/run/croncopilot.pid`. |
+| `--daemon` | `-d` | Run as a background daemon process. PID is written to `~/.croncopilot/croncopilot.pid`. |
 | `--foreground` | `-f` | Run in foreground mode (default behavior). Logs are printed to stdout/stderr. |
 
 **Foreground mode**: The scheduler runs in the current terminal session. Logs are printed to stdout/stderr. Press `Ctrl+C` to stop gracefully.
 
-**Daemon mode**: The process detaches from the terminal, writes its PID to the PID file, and redirects output to the configured log file.
+**Daemon mode**: The process detaches from the terminal, writes its PID to `~/.croncopilot/croncopilot.pid`, and redirects output to the configured log file.
+
+**Single-instance protection**: If another instance is already running, `croncopilot start` will stop it before starting a new one.
 
 ---
 
@@ -88,7 +89,7 @@ croncopilot stop
 ```
 
 **Behavior:**
-- Reads the PID from `~/.croncopilot/run/croncopilot.pid`
+- Reads the PID from `~/.croncopilot/croncopilot.pid`
 - Sends `SIGTERM` to the process for graceful shutdown
 - Waits for the process to finish current task executions
 - Removes the PID file after successful shutdown
@@ -107,11 +108,7 @@ croncopilot status
 **Output includes:**
 - Daemon running state (running / stopped)
 - PID (if running)
-- Uptime
-- Number of registered tasks
-- Number of active tasks
-- Next scheduled execution time
-- System resource usage (CPU%, Memory%, Disk%)
+- List of registered tasks (name, schedule type, status, priority)
 
 ---
 
@@ -124,12 +121,10 @@ croncopilot health
 ```
 
 **Output includes:**
-- Scheduler process status
-- Database connectivity and integrity
-- Disk space availability
-- Configuration file validity
-- Pending task queue status
-- Recent error summary
+- CPU usage percentage with threshold comparison
+- Memory usage percentage with threshold comparison
+- Disk usage percentage with threshold comparison
+- Load average (where available)
 
 ---
 
@@ -138,21 +133,21 @@ croncopilot health
 Register a new scheduled task.
 
 ```bash
-croncopilot task add --name <NAME> --script <SCRIPT> [OPTIONS]
+croncopilot task add --name <NAME> --script <SCRIPT> --schedule-type <TYPE> --schedule <EXPR> [OPTIONS]
 ```
 
 | Option | Short | Required | Default | Description |
 |--------|-------|----------|---------|-------------|
 | `--name` | `-n` | **Yes** | — | Unique task name identifier. |
-| `--script` | `-s` | **Yes** | — | Script path to execute. |
+| `--script` | `-s` | **Yes** | — | Script path to execute (can be a registered script name or direct path). |
 | `--schedule-type` | `-t` | **Yes** | — | Scheduling type: `cron`, `interval`, `daily`, `weekly`, `monthly`. |
-| `--schedule` | `-S` | No | `* * * * *` | Schedule expression (format depends on `--schedule-type`). |
+| `--schedule` | `-S` | **Yes** | — | Schedule expression (format depends on `--schedule-type`). |
 | `--priority` | `-p` | No | `5` | Task priority from 1 (lowest) to 10 (highest). Higher priority tasks execute first when multiple tasks are scheduled simultaneously. |
-| `--holiday-mode` | `-H` | No | `none` | Holiday handling mode: `none`, `workday_only`, `holiday_only`, `skip_holiday`. |
-| `--max-instances` | `-m` | No | `1` | Maximum number of concurrent running instances of this task. Set to `0` for unlimited. |
-| `--depends-on` | `-D` | No | — | Comma-separated list of task names this task depends on. The task will only execute after all dependencies complete successfully. |
-| `--timeout` | `-T` | No | `3600` | Maximum execution time in seconds. The task is killed if it exceeds this limit. Set to `0` for no timeout. |
-| `--max-retries` | `-r` | No | `0` | Number of retry attempts on failure. |
+| `--holiday-mode` | | No | `none` | Holiday handling mode: `none`, `workday_only`, `holiday_only`, `skip_holiday`, `skip_workday`. |
+| `--max-instances` | | No | `1` | Maximum number of concurrent running instances of this task (minimum 1). |
+| `--depends-on` | | No | — | Task name this task depends on (can specify multiple times for multiple dependencies). The task will only execute after all dependencies complete successfully. |
+| `--timeout` | | No | `3600` | Maximum execution time in seconds (minimum 1). The task is killed if it exceeds this limit. |
+| `--max-retries` | | No | `3` | Number of retry attempts on failure (minimum 0). |
 | `--description` | | No | — | Human-readable description of the task. |
 | `--category` | | No | — | Task category for organization. |
 
@@ -170,6 +165,50 @@ croncopilot task add \
   --max-retries 3
 ```
 
+**Automatic reload**: After adding a task, if the daemon is running, it will be automatically notified to reload the task list (via SIGHUP).
+
+---
+
+### `croncopilot task update <name> [OPTIONS]`
+
+Update an existing task.
+
+```bash
+croncopilot task update daily-report [OPTIONS]
+```
+
+| Option | Description |
+|--------|-------------|
+| `--new-name` | New task name. |
+| `--script` | New script path or registered script name. |
+| `--schedule-type` | New schedule type: `cron`, `daily`, `weekly`, `monthly`, `interval`. |
+| `--schedule` | New schedule expression. |
+| `--priority` | New priority (1-10). |
+| `--timeout` | New timeout in seconds. |
+| `--max-retries` | New maximum retry attempts. |
+| `--max-instances` | New maximum concurrent instances. |
+| `--category` | New category (use empty string to clear). |
+| `--description` | New description (use empty string to clear). |
+| `--holiday-mode` | New holiday mode: `none`, `workday_only`, `holiday_only`, `skip_holiday`, `skip_workday`. |
+| `--enable / --disable` | Enable or disable the task. |
+
+**Behavior:**
+- Only the specified fields are updated; unspecified fields remain unchanged.
+- After update, the running daemon is automatically notified to reload tasks (via SIGHUP).
+- Both schedule-type and schedule must be updated together if you change the schedule.
+
+**Example:**
+
+```bash
+# Change the schedule and increase priority
+croncopilot task update daily-report \
+  --schedule "0 8 * * 1-5" \
+  --priority 9
+
+# Temporarily disable a task
+croncopilot task update daily-report --disable
+```
+
 ---
 
 ### `croncopilot task remove <name>`
@@ -185,9 +224,10 @@ croncopilot task remove daily-report
 | `--force` | `-f` | Skip confirmation prompt and force remove the task. |
 
 **Behavior:**
-- Removes the task from the scheduler
-- Execution history is preserved in the database
-- If the task is currently running, it will be stopped before removal
+- Removes the task from the database
+- Execution history is preserved
+- If the task is currently running, it will complete its current execution
+- After removal, the running daemon is automatically notified to reload the task list (via SIGHUP)
 
 ---
 
@@ -204,7 +244,7 @@ croncopilot task list
 | `--category <name>` | `-c` | Filter tasks by category. |
 | `--status <state>` | `-s` | Filter tasks by status (`enabled` / `disabled`). |
 
-**Output columns:** Name, Script, Schedule, Status (enabled/disabled), Last Run, Next Run, Last Result (success/failure).
+**Output columns:** Name, Schedule Type, Schedule, Priority, Status, Holiday Mode, Category.
 
 ---
 
@@ -221,6 +261,7 @@ croncopilot task run daily-report
 - Respects `--max-instances` limits
 - Execution is recorded in history
 - Does not affect the next scheduled execution time
+- **Skips holiday checks** (manual execution always runs even if it's a holiday)
 
 ---
 
@@ -236,9 +277,22 @@ croncopilot task history daily-report
 |--------|-------|-------------|
 | `--days <N>` | `-d` | View execution history for the last N days (default: 30). |
 | `--limit <N>` | `-l` | Show the latest N records (default: 20). |
-| `--stats-only` | — | Show statistics summary only (total runs, success/failure counts, average duration). |
+| `--stats-only` | — | Show statistics summary only (total runs, success/failure counts, average duration, last run). |
 
-**Output columns:** Execution ID, Start Time, End Time, Duration, Exit Code, Status (success/failure/timeout/killed), Retry Attempt.
+**Statistics output includes:**
+- Total runs in the time period
+- Success count and percentage
+- Failure count and percentage
+- Average, minimum, and maximum duration
+- Last run time and status
+
+**Execution records output columns:**
+- Start Time
+- Status (success/failure/running/pending, color-coded)
+- Trigger Type (scheduled/manual/retry)
+- Duration
+- Exit Code
+- Error message (if any)
 
 ---
 
@@ -254,15 +308,14 @@ croncopilot script add --path <PATH> [OPTIONS]
 |--------|-------|----------|---------|-------------|
 | `--path` | `-p` | **Yes** | — | Absolute or relative path to the script file. |
 | `--name` | `-n` | No | filename stem | Registered name for the script. Defaults to the filename without extension. |
-| `--venv` | `-v` | No | — | Path to a Python virtual environment to use for execution. |
+| `--venv` | | No | — | Path to a Python virtual environment to use for execution. |
 | `--author` | `-a` | No | — | Script author. |
 | `--description` | `-d` | No | — | Script description. |
 | `--category` | `-c` | No | — | Script category for organization. |
 
 **Behavior:**
-- Performs syntax validation (for Python scripts: `py_compile`)
-- Creates an automatic backup copy in `~/.croncopilot/scripts/`
-- Records script metadata (hash, size, registration time)
+- Creates a backup copy in `~/.croncopilot/script_versions/`
+- Records script metadata (hash, size, registration time, version history)
 
 ---
 
@@ -278,7 +331,7 @@ croncopilot script remove generate_report
 |--------|-------------|
 | `--delete-file` | Also delete the actual script file from disk (by default, only the registration is removed). |
 
-**Note:** Tasks using this script will be disabled automatically.
+**Note:** Tasks using this script will not be disabled automatically; they will continue to reference the script path.
 
 ---
 
@@ -294,7 +347,7 @@ croncopilot script list
 |--------|-------|-------------|
 | `--category <name>` | `-c` | Filter scripts by category. |
 
-**Output columns:** Name, Path, Interpreter, Virtual Env, Registered At, Used By (task count).
+**Output columns:** Name, Author, Category, Version Count, Path.
 
 ---
 
@@ -306,7 +359,13 @@ Show detailed information about a registered script.
 croncopilot script info generate_report
 ```
 
-**Output includes:** Name, file path, interpreter, virtual environment, file size, file hash, registration time, last modified time, associated tasks.
+**Output includes:**
+- Name, file path, author, description, category
+- Virtual environment path (if set)
+- File hash (if available)
+- Version count
+- Creation and last modified timestamps
+- Full version history (timestamps and version paths)
 
 ---
 
@@ -315,136 +374,99 @@ croncopilot script info generate_report
 The default configuration file is located at `~/.croncopilot/config.yaml`.
 
 ```yaml
-# ============================================================
-# CronCopilot Configuration
-# ============================================================
+# =============================================================================
+# CronCopilot Default Configuration
+# =============================================================================
 
-# --- Scheduler Configuration ---
+# Scheduler Configuration
 scheduler:
-  # Maximum number of tasks to run concurrently
-  max_workers: 10
-  # How often the scheduler checks for due tasks (seconds)
-  tick_interval: 30
-  # Timezone for schedule evaluation
+  max_workers: 4          # Thread pool maximum worker threads
+  max_instances: 1        # Same task maximum concurrent instances
   timezone: "Asia/Shanghai"
-  # Graceful shutdown timeout in seconds
-  shutdown_timeout: 60
-  # Enable task dependency resolution
-  enable_dependencies: true
-  # Misfire grace time: max seconds a task can be late and still run
-  misfire_grace_time: 300
 
-# --- Logging Configuration ---
-logging:
-  # Log level: DEBUG, INFO, WARNING, ERROR, CRITICAL
-  level: "INFO"
-  # Log file path
-  file: "~/.croncopilot/logs/croncopilot.log"
-  # Max size per log file (bytes), 0 for unlimited
-  max_size: 10485760  # 10 MB
-  # Number of rotated log files to keep
-  backup_count: 5
-  # Log format string
-  format: "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
-  # Also log task stdout/stderr to separate files
-  task_log_dir: "~/.croncopilot/logs/tasks/"
+# Storage Configuration
+storage:
+  db_path: "~/.croncopilot/data.db"
 
-# --- Database Configuration ---
-database:
-  # SQLite database file path
-  path: "~/.croncopilot/croncopilot.db"
-  # Enable WAL mode for better concurrent read performance
-  wal_mode: true
-  # Database connection timeout (seconds)
-  timeout: 30
-  # Max execution history records to keep per task (0 = unlimited)
-  max_history_per_task: 1000
+# Logging Configuration
+log:
+  log_dir: "~/.croncopilot/logs"
+  level: "INFO"           # DEBUG / INFO / WARNING / ERROR / CRITICAL
+  max_days: 30            # Log retention days
+  json_format: true       # Output logs in JSON format
 
-# --- Alert Configuration ---
+# Alert Configuration
 alert:
-  # Enable alert system
-  enabled: true
-  # Alert on immediate failure
-  on_failure: true
-  # Alert after N consecutive failures (0 = disabled)
-  consecutive_failure_threshold: 3
-  # Alert when execution time exceeds this ratio of timeout (0.0-1.0)
-  performance_threshold_ratio: 0.8
-  # Cooldown period between repeated alerts for the same task (seconds)
-  alert_cooldown: 1800
-  # Notification channels (see Alert & Notification section)
-  channels:
-    email:
-      enabled: false
-      smtp_host: "smtp.example.com"
-      smtp_port: 587
-      smtp_tls: true
-      smtp_user: ""
-      smtp_password: ""
-      from_address: ""
-      to_addresses: []
+  failure_immediate: true              # Alert immediately on failure
+  consecutive_failure_threshold: 3     # Alert after N consecutive failures
+  cooldown_seconds: 300                # Cooldown period between alerts for same task
 
-# --- System Resource Monitoring ---
-monitor:
-  # Enable system resource monitoring
-  enabled: true
-  # Monitoring check interval (seconds)
-  interval: 60
-  # CPU usage alert threshold (percentage)
-  cpu_threshold: 90
-  # Memory usage alert threshold (percentage)
-  memory_threshold: 85
-  # Disk usage alert threshold (percentage)
-  disk_threshold: 90
-  # Monitored disk paths
-  disk_paths:
-    - "/"
+  email:
+    enabled: false
+    smtp_host: ""
+    smtp_port: 587
+    use_tls: true
+    username: ""
+    password: ""
+    sender: ""
+    recipients: []
 
-# --- Self-Healing Configuration ---
-self_healing:
-  # Enable self-healing strategies
-  enabled: true
-  # Auto-restart tasks that failed due to transient errors
-  auto_restart: true
-  # Max auto-restart attempts per task per day
-  max_restart_per_day: 5
-  # Auto-restart delay (seconds)
-  restart_delay: 30
-  # Auto-clear stale PID files
-  clear_stale_pid: true
-  # Detect and resolve deadlocks
-  deadlock_detection: true
-  # Deadlock detection interval (seconds)
-  deadlock_check_interval: 300
-  # Auto-recover database from WAL corruption
-  db_auto_recover: true
+# Recovery and Health Check Configuration
+recovery:
+  max_retries: 3          # Maximum retry attempts
+  retry_delay: 10.0       # Initial retry delay in seconds
+  backoff_factor: 2.0     # Exponential backoff factor
+  health_check_interval: 60  # Health check interval in seconds
+  cpu_threshold: 90.0     # CPU usage alert threshold (%)
+  memory_threshold: 90.0  # Memory usage alert threshold (%)
+  disk_threshold: 90.0    # Disk usage alert threshold (%)
+  task_timeout: 3600      # Task timeout in seconds
+
+# Script Management Configuration
+script:
+  script_dir: "~/.croncopilot/scripts"
+  version_dir: "~/.croncopilot/script_versions"
+  max_versions: 10        # Max versions per script to retain
+
+# PID File Path
+pid_file: "~/.croncopilot/croncopilot.pid"
 ```
 
 ### Configuration Field Details
 
-| Section | Field | Type | Description |
-|---------|-------|------|-------------|
-| `scheduler.max_workers` | int | Maximum concurrent task processes. Increase for I/O-heavy workloads. |
-| `scheduler.tick_interval` | int | Scheduler polling interval in seconds. Lower values = more precise scheduling but higher CPU usage. |
-| `scheduler.timezone` | string | IANA timezone string for interpreting cron expressions. |
-| `scheduler.shutdown_timeout` | int | Seconds to wait for running tasks before force-killing on shutdown. |
-| `scheduler.enable_dependencies` | bool | When `true`, tasks with `depends_on` will wait for dependencies. |
-| `scheduler.misfire_grace_time` | int | If the scheduler is behind, tasks within this window (seconds) will still fire. |
-| `logging.level` | string | Minimum log level. One of: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`. |
-| `logging.file` | string | Log file path, supports ~ expansion. |
-| `logging.format` | string | Python logging format string. |
-| `logging.max_size` | int | Log file rotation threshold in bytes. |
-| `logging.backup_count` | int | Number of rotated log files to retain. |
-| `logging.task_log_dir` | string | Directory for individual task log files. |
-| `database.wal_mode` | bool | SQLite WAL mode improves concurrent read access. Recommended `true`. |
-| `database.max_history_per_task` | int | Prunes old execution history records. Set `0` to keep all. |
-| `alert.consecutive_failure_threshold` | int | Triggers alert after this many consecutive failures. `0` disables. |
-| `alert.performance_threshold_ratio` | float | Ratio of timeout. E.g., `0.8` alerts when execution takes ≥80% of timeout. |
-| `alert.alert_cooldown` | int | Prevents alert spam by enforcing minimum seconds between alerts per task. |
-| `monitor.cpu_threshold` | int | System CPU percentage that triggers an alert. |
-| `monitor.memory_threshold` | int | System memory percentage that triggers an alert. |
-| `self_healing.max_restart_per_day` | int | Safety cap on automatic restarts to prevent infinite restart loops. |
-| `self_healing.deadlock_detection` | bool | Periodically checks for tasks stuck beyond their timeout. |
+| Section | Field | Type | Validation | Description |
+|---------|-------|------|------------|-------------|
+| `scheduler.max_workers` | int | ≥1 | Maximum concurrent task threads. Increase for I/O-heavy workloads. |
+| `scheduler.max_instances` | int | ≥1 | Default maximum concurrent instances per task. |
+| `scheduler.timezone` | string | — | IANA timezone string for interpreting cron expressions. |
+| `storage.db_path` | string | — | SQLite database file path, supports ~ expansion. |
+| `log.level` | string | DEBUG/INFO/WARNING/ERROR/CRITICAL | Minimum log level. |
+| `log.log_dir` | string | — | Log directory path. |
+| `log.max_days` | int | ≥1 | Log retention days. |
+| `log.json_format` | bool | — | Whether to output logs in JSON format. |
+| `alert.failure_immediate` | bool | — | Trigger alert immediately on any task failure. |
+| `alert.consecutive_failure_threshold` | int | ≥1 | Trigger alert after N consecutive failures. |
+| `alert.cooldown_seconds` | int | ≥0 | Prevent alert spam by enforcing minimum seconds between alerts per task. |
+| `alert.email.enabled` | bool | — | Enable email notification channel. |
+| `alert.email.smtp_host` | string | Required if email enabled | SMTP server hostname. |
+| `alert.email.smtp_port` | int | — | SMTP server port (typically 587 for TLS, 465 for SSL). |
+| `alert.email.use_tls` | bool | — | Enable TLS encryption for SMTP. |
+| `alert.email.username` | string | — | SMTP username (if required). Can also be set via `CRONCOPILOT_SMTP_USER` env var. |
+| `alert.email.password` | string | — | SMTP password (if required). Can also be set via `CRONCOPILOT_SMTP_PASSWORD` env var. |
+| `alert.email.sender` | string | — | From address for alert emails. |
+| `alert.email.recipients` | list[string] | Required if email enabled | List of recipient email addresses. |
+| `recovery.max_retries` | int | ≥0 | Default maximum retry attempts per task. |
+| `recovery.retry_delay` | float | ≥0 | Initial retry delay in seconds. |
+| `recovery.backoff_factor` | float | ≥1.0 | Exponential backoff multiplier (2.0 = delay doubles each retry). |
+| `recovery.health_check_interval` | int | — | Health check interval in seconds. |
+| `recovery.cpu_threshold` | float | 0-100 | CPU usage alert threshold (%). |
+| `recovery.memory_threshold` | float | 0-100 | Memory usage alert threshold (%). |
+| `recovery.disk_threshold` | float | 0-100 | Disk usage alert threshold (%). |
+| `recovery.task_timeout` | int | ≥1 | Default task timeout in seconds. |
+| `script.script_dir` | string | — | Script storage directory. |
+| `script.version_dir` | string | — | Script version history directory. |
+| `script.max_versions` | int | ≥1 | Max versions to retain per script. |
+| `pid_file` | string | — | PID file path for daemon mode. |
 
 ---
 
@@ -499,7 +521,6 @@ Format: `<number><unit>`
 | `m` | Minutes | `5m` — every 5 minutes |
 | `h` | Hours | `2h` — every 2 hours |
 | `d` | Days | `1d` — every day |
-| `w` | Weeks | `1w` — every week |
 
 Use with `--schedule-type interval`:
 
@@ -517,18 +538,18 @@ croncopilot task add --name daily-cleanup --script cleanup.py \
   --schedule-type daily --schedule "03:00"
 ```
 
-**weekly**: Runs once per week. The `--schedule` value specifies `<DAY> <HH:MM>` where DAY is `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`.
+**weekly**: Runs once per week. The `--schedule` value specifies `<DAY>@HH:MM` where DAY is `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`.
 
 ```bash
 croncopilot task add --name weekly-report --script report.py \
-  --schedule-type weekly --schedule "mon 09:00"
+  --schedule-type weekly --schedule "mon@09:00"
 ```
 
-**monthly**: Runs once per month. The `--schedule` value specifies `<DAY_NUMBER> <HH:MM>`.
+**monthly**: Runs once per month. The `--schedule` value specifies `<DAY>@HH:MM` where DAY is 1-31.
 
 ```bash
 croncopilot task add --name monthly-billing --script billing.py \
-  --schedule-type monthly --schedule "1 00:00"
+  --schedule-type monthly --schedule "1@00:00"
 ```
 
 ---
@@ -539,7 +560,13 @@ CronCopilot includes built-in support for Chinese statutory holidays (中国法�
 
 ### Holiday Data Source
 
-Holiday data is bundled with the package and updated annually. It includes:
+Holiday data is provided by the `chinesecalendar` library. Update this package annually to get the latest holiday data:
+
+```bash
+pip install -U chinesecalendar
+```
+
+Holiday data includes:
 - All Chinese statutory holidays (Spring Festival, National Day, etc.)
 - Adjusted workdays (调休/补班 — weekend days that become workdays)
 - Regular weekends (Saturday and Sunday)
@@ -616,24 +643,28 @@ croncopilot task add --name weekend-maintenance --script maintenance.py \
 
 ### Email Notification (SMTP)
 
-Configure in `config.yaml` under `alert.channels.email`:
+Configure in `config.yaml` under `alert.email`:
 
 ```yaml
 alert:
-  enabled: true
-  channels:
-    email:
-      enabled: true
-      smtp_host: "smtp.gmail.com"
-      smtp_port: 587
-      smtp_tls: true
-      smtp_user: "your-email@gmail.com"
-      smtp_password: "your-app-password"
-      from_address: "croncopilot@your-domain.com"
-      to_addresses:
-        - "admin@your-domain.com"
-        - "oncall@your-domain.com"
+  email:
+    enabled: true
+    smtp_host: "smtp.gmail.com"
+    smtp_port: 587
+    use_tls: true
+    username: "your-email@gmail.com"
+    password: "your-app-password"
+    sender: "CronCopilot <croncopilot@your-domain.com>"
+    recipients:
+      - "admin@your-domain.com"
+      - "oncall@your-domain.com"
 ```
+
+For security, you can set SMTP credentials via environment variables instead:
+- `CRONCOPILOT_SMTP_USER`
+- `CRONCOPILOT_SMTP_PASSWORD`
+
+These environment variables take precedence over values in the config file.
 
 ### Alert Trigger Conditions
 
@@ -643,7 +674,7 @@ Triggered when **any** task execution fails (non-zero exit code, exception, or t
 
 ```yaml
 alert:
-  on_failure: true
+  failure_immediate: true
 ```
 
 #### Consecutive Failure Alert
@@ -655,36 +686,13 @@ alert:
   consecutive_failure_threshold: 3  # alert after 3 consecutive failures
 ```
 
-Set to `0` to disable.
-
-#### Performance Threshold Alert
-
-Triggered when a task's execution time exceeds a specified ratio of its configured timeout. For example, if timeout is 3600s and ratio is 0.8, an alert fires when execution exceeds 2880s.
-
-```yaml
-alert:
-  performance_threshold_ratio: 0.8
-```
-
-#### System Resource Alert
-
-Triggered when system resource usage exceeds configured thresholds.
-
-```yaml
-monitor:
-  enabled: true
-  cpu_threshold: 90       # Alert when CPU usage > 90%
-  memory_threshold: 85    # Alert when memory usage > 85%
-  disk_threshold: 90      # Alert when disk usage > 90%
-```
-
-### Alert Cooldown
+#### Alert Cooldown
 
 To prevent alert flooding, a cooldown period can be set per task:
 
 ```yaml
 alert:
-  alert_cooldown: 1800  # 30 minutes between repeated alerts for the same task
+  cooldown_seconds: 300  # 5 minutes between repeated alerts for the same task
 ```
 
 ---
@@ -712,10 +720,9 @@ croncopilot script add \
 ### How It Works
 
 When a task associated with a venv-configured script executes:
-1. CronCopilot activates the specified virtual environment
-2. The script runs using the venv's Python interpreter (`<venv>/bin/python`)
-3. Only packages installed in that venv are available to the script
-4. The system Python environment is unaffected
+1. CronCopilot uses the venv's Python interpreter (`<venv>/bin/python`)
+2. Only packages installed in that venv are available to the script
+3. The system Python environment is unaffected
 
 ### Best Practices
 
@@ -754,55 +761,50 @@ When a task associated with a venv-configured script executes:
 | Terminal attachment | Attached, logs to stdout | Detached, logs to file |
 | Stop method | `Ctrl+C` | `croncopilot stop` |
 | Survives terminal close | No | Yes |
-| PID file | Not created | Written to `~/.croncopilot/run/croncopilot.pid` |
+| PID file | Created at `~/.croncopilot/croncopilot.pid` | Created at `~/.croncopilot/croncopilot.pid` |
 | Recommended for | Development, debugging | Production deployment |
 
 ### PID File Management
 
-- Location: `~/.croncopilot/run/croncopilot.pid`
-- Created on daemon start, removed on clean shutdown
-- Stale PID files (process no longer running) are automatically detected and cleaned if `self_healing.clear_stale_pid` is enabled
+- Location: `~/.croncopilot/croncopilot.pid`
+- Created on both foreground and daemon start
+- Removed on clean shutdown
+- Stale PID files are automatically detected and cleaned up
 
 ### Graceful Shutdown
 
 When `croncopilot stop` is issued:
 1. `SIGTERM` is sent to the daemon process
 2. The scheduler stops accepting new task executions
-3. Currently running tasks are allowed to finish (up to `scheduler.shutdown_timeout` seconds)
-4. After timeout, remaining tasks receive `SIGKILL`
-5. PID file is removed
+3. Currently running tasks are allowed to finish
+4. PID file is removed
 
 ### Configuration Hot Reload (SIGHUP)
 
-Send `SIGHUP` to the daemon to reload configuration without restarting:
+The scheduler automatically monitors the config file for changes and reloads when modified. You can also manually trigger a reload by sending SIGHUP:
 
 ```bash
-kill -HUP $(cat ~/.croncopilot/run/croncopilot.pid)
+kill -HUP $(cat ~/.croncopilot/croncopilot.pid)
 ```
 
 **What is reloaded:**
-- Task schedules and parameters
-- Alert configuration
-- Monitoring thresholds
-- Logging level
+- Configuration settings (alert, log, recovery thresholds)
+- Task definitions (automatically reloaded via CLI commands)
 
 **What is NOT reloaded (requires restart):**
 - Database path
 - Scheduler `max_workers`
 - PID file path
 
-### systemd Service (Linux)
+### System Service Deployment (Manual)
 
-Generate and install a systemd service file:
+The `croncopilot service` command is not exposed in the CLI, but you can use the Python API or manually create service files.
 
-```bash
-# Generate the service file
-croncopilot service install --type systemd
-```
+Templates are available in the `deploy/` directory of the source repository.
 
-> **Note**: The `service` subcommand may not be available in all CronCopilot versions (e.g., it is not present in v0.1.0 CLI). If the command is unavailable, you can manually create the service configuration files as shown below.
+#### systemd Service (Linux)
 
-This creates `/etc/systemd/system/croncopilot.service`:
+Create `/etc/systemd/system/croncopilot.service`:
 
 ```ini
 [Unit]
@@ -813,7 +815,7 @@ After=network.target
 Type=forking
 User=croncopilot
 Group=croncopilot
-PIDFile=/home/croncopilot/.croncopilot/run/croncopilot.pid
+PIDFile=/home/croncopilot/.croncopilot/croncopilot.pid
 ExecStart=/usr/local/bin/croncopilot start --daemon
 ExecStop=/usr/local/bin/croncopilot stop
 ExecReload=/bin/kill -HUP $MAINPID
@@ -824,8 +826,9 @@ RestartSec=10
 WantedBy=multi-user.target
 ```
 
+Then:
+
 ```bash
-# Enable and start
 sudo systemctl daemon-reload
 sudo systemctl enable croncopilot
 sudo systemctl start croncopilot
@@ -834,15 +837,9 @@ sudo systemctl start croncopilot
 sudo systemctl status croncopilot
 ```
 
-### launchd Service (macOS)
+#### launchd Service (macOS)
 
-Generate and install a launchd plist:
-
-```bash
-croncopilot service install --type launchd
-```
-
-This creates `~/Library/LaunchAgents/com.croncopilot.agent.plist`:
+Create `~/Library/LaunchAgents/com.croncopilot.plist`:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -851,11 +848,12 @@ This creates `~/Library/LaunchAgents/com.croncopilot.agent.plist`:
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.croncopilot.agent</string>
+    <string>com.croncopilot</string>
     <key>ProgramArguments</key>
     <array>
         <string>/usr/local/bin/croncopilot</string>
         <string>start</string>
+        <string>--daemon</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
@@ -869,12 +867,13 @@ This creates `~/Library/LaunchAgents/com.croncopilot.agent.plist`:
 </plist>
 ```
 
+Then:
+
 ```bash
-# Load the service
-launchctl load ~/Library/LaunchAgents/com.croncopilot.agent.plist
+launchctl load ~/Library/LaunchAgents/com.croncopilot.plist
 
 # Unload the service
-launchctl unload ~/Library/LaunchAgents/com.croncopilot.agent.plist
+launchctl unload ~/Library/LaunchAgents/com.croncopilot.plist
 ```
 
 ### Windows Service (via WSL2)
@@ -902,47 +901,41 @@ Every task execution is recorded with:
 - Start and end timestamps
 - Duration in seconds
 - Exit code
-- Status: `success`, `failure`, `timeout`, `killed`, `skipped`
-- stdout/stderr output (stored in task-specific log files)
-- Retry attempt number
+- Status: `success`, `failure`, `timeout`, `killed`, `running`, `pending`
+- Error message (if any)
+- Trigger type: `scheduled`, `manual`, `retry`
 
 ### System Resource Metrics
 
-When `monitor.enabled` is `true`, CronCopilot periodically collects:
+CronCopilot periodically collects system resource metrics:
 
 | Metric | Description | Alert Threshold |
 |--------|-------------|-----------------|
-| CPU Usage (%) | System-wide CPU utilization | `monitor.cpu_threshold` |
-| Memory Usage (%) | System RAM utilization | `monitor.memory_threshold` |
-| Disk Usage (%) | Disk space utilization per configured path | `monitor.disk_threshold` |
+| CPU Usage (%) | System-wide CPU utilization | `recovery.cpu_threshold` |
+| Memory Usage (%) | System RAM utilization | `recovery.memory_threshold` |
+| Disk Usage (%) | Disk space utilization | `recovery.disk_threshold` |
+| Load Average | System load average (where available) | — |
 
 ### Execution History & Statistics
 
-View task execution history:
+View task execution history and statistics:
 
 ```bash
 # Full history for a specific task
 croncopilot task history daily-report
 
-# Summary statistics
-croncopilot status
+# Statistics only
+croncopilot task history daily-report --stats-only
+
+# System health check
+croncopilot health
 ```
 
 **Available statistics:**
-- Total executions (all-time and recent)
-- Success / failure counts
-- Average execution duration
-- Min / max execution duration
+- Total executions in time period
+- Success / failure counts and percentages
+- Average, minimum, and maximum execution duration
 - Last execution result and timestamp
-
-### Failure Rate Analysis
-
-CronCopilot tracks per-task failure rates:
-- **Recent failure rate**: Failures in the last N executions
-- **Consecutive failure count**: Current streak of failures (resets on success)
-- **Failure trend**: Increasing or decreasing failure rate over time
-
-These metrics feed into the alert system and self-healing decisions.
 
 ---
 
@@ -955,51 +948,39 @@ These metrics feed into the alert system and self-healing decisions.
 **Solutions:**
 1. Verify the scheduler is running: `croncopilot status`
 2. Check the task is enabled: `croncopilot task list`
-3. Verify the cron expression: double-check field order (min hour day month weekday)
+3. Verify the schedule expression: double-check field order (min hour day month weekday)
 4. Check timezone configuration in `config.yaml` (`scheduler.timezone`)
 5. Check holiday mode — task may be skipped due to holiday settings
-6. Check misfire grace time — if the scheduler was down, the task may have been missed
-7. Review logs: `tail -f ~/.croncopilot/logs/croncopilot.log`
+6. Review logs: Check the logs in `~/.croncopilot/logs/`
 
 ### Script Execution Failure
 
 **Symptoms:** Task runs but reports failure status.
 
 **Solutions:**
-1. Check task execution logs in `~/.croncopilot/logs/tasks/<task-name>/`
+1. Check the execution history for error messages: `croncopilot task history <name>`
 2. Test the script manually: `python3 /path/to/script.py`
 3. If using a venv, verify the venv is valid: `<venv>/bin/python --version`
 4. Check file permissions: `ls -la /path/to/script.py`
+5. Check the task timeout setting — task may be killed before completion
 
 ### Daemon Unexpectedly Exits
 
 **Symptoms:** The daemon process stops without `croncopilot stop` being called.
 
 **Solutions:**
-1. Check system logs: `journalctl -u croncopilot` (systemd) or `/var/log/syslog`
-2. Check CronCopilot logs for errors before the crash
-3. Verify available memory — OOM killer may have terminated the process
-4. Check PID file status: `cat ~/.croncopilot/run/croncopilot.pid`
-5. Enable `self_healing.auto_restart` and use systemd `Restart=on-failure`
-6. Check disk space — full disks can cause database write failures
-
-### Deadlock Detection and Resolution
-
-**Symptoms:** Tasks appear stuck in "running" state indefinitely.
-
-**Solutions:**
-1. Enable `self_healing.deadlock_detection: true`
-2. Set appropriate `--timeout` values for all tasks
-3. Check for tasks waiting on dependencies that will never complete
-4. Manually kill stuck tasks: `croncopilot task run <name>` (will detect and reset stuck state)
-5. Review `self_healing.deadlock_check_interval` — default is 300 seconds
+1. Check the logs in `~/.croncopilot/logs/` for errors before the crash
+2. Verify available memory — OOM killer may have terminated the process
+3. Check PID file status: `cat ~/.croncopilot/croncopilot.pid`
+4. Use systemd or launchd with `Restart=on-failure` for automatic recovery
+5. Check disk space — full disks can cause database write failures
 
 ### Configuration Hot Reload Not Working
 
-**Symptoms:** Changes to `config.yaml` are not reflected after sending SIGHUP.
+**Symptoms:** Changes to `config.yaml` are not reflected automatically.
 
 **Solutions:**
-1. Verify the SIGHUP was sent to the correct PID: `kill -HUP $(cat ~/.croncopilot/run/croncopilot.pid)`
+1. Manual reload: `kill -HUP $(cat ~/.croncopilot/croncopilot.pid)`
 2. Check logs for reload confirmation or errors
 3. Some settings require a full restart (see [Daemon Process Management](#7-daemon-process-management))
 4. Validate YAML syntax: `python3 -c "import yaml; yaml.safe_load(open('config.yaml'))"`
@@ -1009,11 +990,9 @@ These metrics feed into the alert system and self-healing decisions.
 **Symptoms:** "database is locked" errors in logs.
 
 **Solutions:**
-1. Enable WAL mode: set `database.wal_mode: true` in config (requires restart)
-2. Increase database timeout: `database.timeout: 60`
-3. Check for external processes accessing the database file
-4. Enable `self_healing.db_auto_recover: true`
-5. If corruption is suspected, stop the daemon and run: `sqlite3 croncopilot.db "PRAGMA integrity_check;"`
+1. Check for external processes accessing the database file
+2. Verify only one instance of CronCopilot is running
+3. Ensure the database directory is writable
 
 ### Permission Issues
 
@@ -1022,7 +1001,7 @@ These metrics feed into the alert system and self-healing decisions.
 **Solutions:**
 1. Verify the CronCopilot process user has read access to script files
 2. Verify write access to log directories: `ls -la ~/.croncopilot/logs/`
-3. Verify write access to the database file
+3. Verify write access to the database file directory
 4. If running as a systemd service, check the `User` and `Group` settings
 5. For venv scripts, ensure the venv Python binary is executable
 
@@ -1035,8 +1014,12 @@ These metrics feed into the alert system and self-healing decisions.
 Install CronCopilot, initialize, and create your first scheduled task.
 
 ```bash
+# Clone repository
+git clone https://gitee.com/eden2f/cron-copilot
+cd cron-copilot
+
 # Install CronCopilot
-pip install cron-copilot
+pip install .
 
 # Initialize configuration and directories
 croncopilot init
@@ -1162,109 +1145,41 @@ cat >> ~/.croncopilot/config.yaml << 'EOF'
 
 # Override alert settings
 alert:
-  enabled: true
-  on_failure: true
+  failure_immediate: true
   consecutive_failure_threshold: 3
-  performance_threshold_ratio: 0.8
-  alert_cooldown: 1800
-  channels:
-    email:
-      enabled: true
-      smtp_host: "smtp.gmail.com"
-      smtp_port: 587
-      smtp_tls: true
-      smtp_user: "your-email@gmail.com"
-      smtp_password: "your-app-specific-password"
-      from_address: "croncopilot@your-domain.com"
-      to_addresses:
-        - "admin@your-domain.com"
-        - "oncall@your-domain.com"
+  cooldown_seconds: 300
+
+  email:
+    enabled: true
+    smtp_host: "smtp.gmail.com"
+    smtp_port: 587
+    use_tls: true
+    username: "your-email@gmail.com"
+    password: "your-app-specific-password"
+    sender: "CronCopilot <croncopilot@your-domain.com>"
+    recipients:
+      - "admin@your-domain.com"
+      - "oncall@your-domain.com"
 EOF
 
 # Reload configuration if daemon is running
-kill -HUP $(cat ~/.croncopilot/run/croncopilot.pid)
+kill -HUP $(cat ~/.croncopilot/croncopilot.pid)
 ```
 
-### Example 6: Daemon Deployment with systemd
-
-Deploy CronCopilot as a production systemd service.
-
+Or use environment variables for credentials:
 ```bash
-# Create a dedicated user
-sudo useradd -r -s /bin/bash -m -d /home/croncopilot croncopilot
-
-# Install as croncopilot user
-sudo -u croncopilot pip install --user cron-copilot
-sudo -u croncopilot croncopilot init
-
-# Generate and install systemd service
-sudo croncopilot service install --type systemd
-
-# Enable and start
-sudo systemctl daemon-reload
-sudo systemctl enable croncopilot
-sudo systemctl start croncopilot
-
-# Verify
-sudo systemctl status croncopilot
-sudo -u croncopilot croncopilot status
+export CRONCOPILOT_SMTP_USER="your-email@gmail.com"
+export CRONCOPILOT_SMTP_PASSWORD="your-app-password"
+croncopilot start --daemon
 ```
 
-### Example 7: Monitoring and Analyzing Task Execution
+### Example 6: Updating Tasks and Automatic Reload
 
-Monitor task performance and review execution history.
-
-```bash
-# Check overall system status
-croncopilot status
-
-# View execution history of a specific task
-croncopilot task history etl-pipeline
-
-# List all tasks with their current state
-croncopilot task list
-
-# Check logs for a specific task
-tail -100 ~/.croncopilot/logs/tasks/etl-pipeline/latest.log
-
-# Monitor real-time logs
-tail -f ~/.croncopilot/logs/croncopilot.log
-```
-
-### Example 8: Auto-Retry and Self-Healing
-
-Configure a task with automatic retry and self-healing on failure.
-
-```bash
-# Create a task with retry and self-healing
-croncopilot task add \
-  --name resilient-sync \
-  --script data_sync.py \
-  --schedule-type cron \
-  --schedule "*/30 * * * *" \
-  --timeout 900 \
-  --max-retries 3 \
-  --description "Data sync with auto-retry and self-healing"
-
-# Ensure self-healing is enabled in config.yaml
-# self_healing:
-#   enabled: true
-#   auto_restart: true
-#   max_restart_per_day: 5
-#   restart_delay: 30
-```
-
-When `resilient-sync` fails:
-1. Retries up to 3 times with 60-second delays
-2. If all retries fail, sends an alert notification
-
-### Example 9: Hot Reload Configuration Changes
-
-Modify task scheduling without restarting the daemon.
+Modify tasks without restarting the daemon.
 
 ```bash
 # Start daemon
-croncopilot start -d
+croncopilot start --daemon
 
 # Add a task running every hour
 croncopilot task add \
@@ -1274,24 +1189,15 @@ croncopilot task add \
   --schedule "1h"
 
 # Later, decide to change the schedule to every 30 minutes
-# Edit config or re-add the task
-croncopilot task remove hourly-check
-croncopilot task add \
-  --name hourly-check \
-  --script health_check.py \
-  --schedule-type interval \
-  --schedule "30m"
+croncopilot task update hourly-check --schedule "30m"
 
-# Or, modify config.yaml directly and reload
-# (for changes to scheduler/alert/monitor settings)
-kill -HUP $(cat ~/.croncopilot/run/croncopilot.pid)
+# (The daemon automatically reloads the updated task)
 
-# Verify the reload was successful
-croncopilot status
+# Verify the change
 croncopilot task list
 ```
 
-### Example 10: Batch Managing Multiple Tasks
+### Example 7: Batch Managing Multiple Tasks
 
 Set up and manage a suite of related cron tasks.
 
@@ -1303,14 +1209,14 @@ done
 
 # Create a batch of tasks
 croncopilot task add --name nightly-backup \
-  --script backup --schedule "0 2 * * *" --priority 10 --timeout 7200
+  --script backup --schedule-type cron --schedule "0 2 * * *" --priority 10 --timeout 7200
 
 croncopilot task add --name log-cleanup \
-  --script cleanup --schedule "0 3 * * *" --priority 5 --timeout 600 \
+  --script cleanup --schedule-type cron --schedule "0 3 * * *" --priority 5 --timeout 600 \
   --depends-on nightly-backup
 
 croncopilot task add --name daily-report \
-  --script report --schedule "0 9 * * 1-5" --priority 8 --timeout 1800 \
+  --script report --schedule-type cron --schedule "0 9 * * 1-5" --priority 8 --timeout 1800 \
   --holiday-mode workday_only
 
 croncopilot task add --name data-sync \
